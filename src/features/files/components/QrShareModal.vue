@@ -4,6 +4,7 @@ import { X } from '@lucide/vue'
 import { errorText } from '../../../app/errors'
 import { useScrollLock } from '../../../app/scroll-lock'
 import { showToast } from '../../../app/toast'
+import { useTopLayerDialog } from '../../../app/top-layer'
 import { encodeQr, qrToPngDataUrl } from '../../../lib/qr/encode-qr'
 import { copyToClipboard } from '../clipboard'
 import { FILE_ERROR_MESSAGES } from '../file-errors'
@@ -27,6 +28,7 @@ const isGeneratingToken = ref(false)
 let triggerElement: HTMLElement | null = null
 
 useScrollLock(() => target !== null)
+useTopLayerDialog(dialogRef, () => target !== null)
 
 watch(
   () => target,

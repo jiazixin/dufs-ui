@@ -17,6 +17,7 @@ import { openConfirm } from '../../../app/dialog'
 import { errorText } from '../../../app/errors'
 import { useScrollLock } from '../../../app/scroll-lock'
 import { showToast } from '../../../app/toast'
+import { useTopLayerDialog } from '../../../app/top-layer'
 import { formatBytes } from '../../../lib/format/format-bytes'
 import { formatDateTime } from '../../../lib/format/format-date'
 import { copyToClipboard } from '../clipboard'
@@ -65,6 +66,7 @@ let triggerElement: HTMLElement | null = null
 let loadRequestId = 0
 
 useScrollLock(() => item !== null)
+useTopLayerDialog(dialogRef, () => item !== null)
 
 const kind = computed(() => (item ? detectFileKind(item) : 'file'))
 const itemUrl = computed(() => (item ? getItemUrl(item) : ''))

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FilePlus, Save, X } from '@lucide/vue'
 import { openConfirm } from '../../../app/dialog'
 import { useScrollLock } from '../../../app/scroll-lock'
+import { useTopLayerDialog } from '../../../app/top-layer'
 import { formatBytes } from '../../../lib/format/format-bytes'
 
 const { isOpen, saveFile } = defineProps<{
@@ -33,6 +34,7 @@ const isConfirmingClose = ref(false)
 let triggerElement: HTMLElement | null = null
 
 useScrollLock(() => isOpen)
+useTopLayerDialog(dialogRef, () => isOpen)
 
 const trimmedName = computed(() => fileName.value.trim())
 

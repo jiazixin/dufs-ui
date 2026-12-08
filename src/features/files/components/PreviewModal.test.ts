@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/vue'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import AppDialog from '../../../components/AppDialog.vue'
+import AppToast from '../../../components/AppToast.vue'
 import type { PathItem } from '../types'
 import PreviewModal from './PreviewModal.vue'
 
@@ -258,5 +259,81 @@ describe('PreviewModal', () => {
     )
     expect(await screen.findByText('loaded content')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
+  })
+
+  it('renders copy/save toast notifications above the open preview dialog', async () => {
+    const fetchMock = vi.fn().mockImplementation((_input: unknown, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        return Promise.resolve(new Response(null, { status: 201 }))
+      }
+      return Promise.resolve(
+        new Response('hello text', {
+          status: 200,
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        }),
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const user = userEvent.setup()
+
+    const Host = {
+      components: { PreviewModal, AppToast },
+      props: ['item'],
+      template: `
+        <div>
+          <PreviewModal
+            :item="item"
+            :siblings="item ? [item] : []"
+            :is-demo="false"
+            :get-item-url="(target) => 'https://drop.example.com/' + target.name"
+          />
+          <AppToast />
+        </div>
+      `,
+    }
+
+    const view = render(Host, {
+      props: { item: null },
+    })
+
+    await view.rerender({ item: EDITABLE_TEXT_ITEM })
+    await screen.findByText('hello text')
+
+    const dialog = view.container.querySelector('dialog.preview-dialog')
+    const originalSecureContext = Object.getOwnPropertyDescriptor(window, 'isSecureContext')
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(window, 'isSecureContext', {
+      configurable: true,
+      value: true,
+    })
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+
+    try {
+      await user.click(screen.getByRole('button', { name: '复制内容' }))
+      const copyToast = await screen.findByText('文件内容已复制')
+      expect(dialog?.contains(copyToast)).toBe(true)
+
+      await user.click(screen.getByRole('button', { name: '编辑' }))
+      await user.type(screen.getByLabelText('编辑文件内容'), '!')
+      await user.click(screen.getByRole('button', { name: '保存' }))
+
+      const saveToast = await screen.findByText('文件已保存')
+      expect(dialog?.contains(saveToast)).toBe(true)
+      expect(dialog?.querySelector('.toast-host')).toHaveClass('is-above-modal')
+    } finally {
+      if (originalSecureContext) {
+        Object.defineProperty(window, 'isSecureContext', originalSecureContext)
+      }
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard)
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard')
+      }
+    }
   })
 })

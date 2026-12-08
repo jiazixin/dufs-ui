@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/vue'
 import { afterEach } from 'vitest'
+import { clearToasts } from '../app/toast'
 
 if (typeof window.matchMedia !== 'function') {
   Object.defineProperty(window, 'matchMedia', {
@@ -19,4 +20,5 @@ if (typeof window.matchMedia !== 'function') {
 
 afterEach(() => {
   cleanup()
+  clearToasts()
 })

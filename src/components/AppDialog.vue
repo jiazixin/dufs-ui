@@ -3,10 +3,12 @@ import { nextTick, ref, watch } from 'vue'
 import { X } from '@lucide/vue'
 import { useDialog } from '../app/dialog'
 import { useScrollLock } from '../app/scroll-lock'
+import { useTopLayerDialog } from '../app/top-layer'
 
 const { activeDialog, resolveDialog } = useDialog()
 useScrollLock(() => activeDialog.value !== null)
 const dialogRef = ref<HTMLDialogElement | null>(null)
+useTopLayerDialog(dialogRef, () => activeDialog.value !== null)
 const inputRef = ref<HTMLInputElement | null>(null)
 const draftValue = ref('')
 
