@@ -55,12 +55,14 @@ const rotation = ref(0)
 const isLoadingText = ref(false)
 const textError = ref<string | null>(null)
 const textContent = ref('')
+const loadedItemName = ref<string | null>(null)
 const isEditing = ref(false)
 const editDraft = ref('')
 const isSaving = ref(false)
 const isConfirmingDiscard = ref(false)
 
 let triggerElement: HTMLElement | null = null
+let loadRequestId = 0
 
 useScrollLock(() => item !== null)
 
@@ -81,9 +83,17 @@ const mediaSrc = computed(() => {
   return itemUrl.value
 })
 const hasRealMedia = computed(() => !isDemo || (item !== null && demoContentStore.has(item.name)))
+const isTextReady = computed(
+  () =>
+    item !== null &&
+    !isLoadingText.value &&
+    textError.value === null &&
+    loadedItemName.value === item.name,
+)
 const canEditText = computed(
   () =>
     item !== null &&
+    isTextReady.value &&
     item.allow_upload &&
     (item.allow_delete || item.size === 0) &&
     (kind.value === 'code' || kind.value === 'text') &&
@@ -97,7 +107,15 @@ const canNavigate = computed(() => siblings.length > 1 && currentIndex.value >= 
 watch(
   () => item,
   async (current) => {
+    const requestId = ++loadRequestId
     const dialog = dialogRef.value
+    loadedItemName.value = null
+    isLoadingText.value = false
+    isEditing.value = false
+    editDraft.value = ''
+    textError.value = null
+    textContent.value = ''
+
     if (!current) {
       if (dialog?.open) dialog.close()
       triggerElement?.focus()
@@ -112,9 +130,6 @@ watch(
 
     zoom.value = 1
     rotation.value = 0
-    isEditing.value = false
-    textError.value = null
-    textContent.value = ''
 
     const currentKind = detectFileKind(current)
     if ((currentKind === 'code' || currentKind === 'text') && current.size <= 2 * 1024 * 1024) {
@@ -124,24 +139,43 @@ watch(
       })
       isLoadingText.value = true
       try {
+        let nextText = ''
         if (isDemo) {
           const demoEntry = demoContentStore.get(current.name)
           if (typeof demoEntry?.text === 'string') {
-            textContent.value = demoEntry.text
+            nextText = demoEntry.text
           } else if (demoEntry?.file) {
-            textContent.value = await demoEntry.file.text()
+            nextText = await demoEntry.file.text()
           }
         } else {
-          textContent.value = await api<string>(getItemUrl(current), {
+          nextText = await api<string>(getItemUrl(current), {
             responseType: 'text',
             signal: controller.signal,
           })
         }
+        if (
+          controller.signal.aborted ||
+          requestId !== loadRequestId ||
+          item?.name !== current.name
+        ) {
+          return
+        }
+        textContent.value = nextText
+        loadedItemName.value = current.name
       } catch (error: unknown) {
-        if (error instanceof DOMException && error.name === 'AbortError') return
+        if (
+          controller.signal.aborted ||
+          requestId !== loadRequestId ||
+          item?.name !== current.name ||
+          (error instanceof DOMException && error.name === 'AbortError')
+        ) {
+          return
+        }
         textError.value = errorText(error, FILE_ERROR_MESSAGES)
       } finally {
-        isLoadingText.value = false
+        if (requestId === loadRequestId) {
+          isLoadingText.value = false
+        }
       }
     }
   },
@@ -185,6 +219,7 @@ function toggleImageDoubleZoom(): void {
 
 async function toggleEdit(): Promise<void> {
   if (!isEditing.value) {
+    if (!canEditText.value) return
     editDraft.value = textContent.value
     isEditing.value = true
     return
@@ -193,25 +228,36 @@ async function toggleEdit(): Promise<void> {
   isEditing.value = false
 }
 
+function isCurrentItem(targetName: string): boolean {
+  return item?.name === targetName
+}
+
 async function saveText(): Promise<void> {
-  if (!item || isSaving.value) return
+  if (!item || isSaving.value || !isEditing.value || !canEditText.value) return
+  const targetItem = item
+  const targetUrl = getItemUrl(targetItem)
+  const draftToSave = editDraft.value
   isSaving.value = true
   try {
     if (isDemo) {
-      textContent.value = editDraft.value
-      demoContentStore.set(item.name, { text: editDraft.value })
-      isEditing.value = false
+      if (isCurrentItem(targetItem.name)) {
+        textContent.value = draftToSave
+        isEditing.value = false
+      }
+      demoContentStore.set(targetItem.name, { text: draftToSave })
       showToast('演示模式：已保存修改', 'success')
       return
     }
     await ensureAuth()
-    await api<undefined>(getItemUrl(item), {
+    await api<undefined>(targetUrl, {
       method: 'PUT',
-      body: editDraft.value,
+      body: draftToSave,
       responseType: 'void',
     })
-    textContent.value = editDraft.value
-    isEditing.value = false
+    if (isCurrentItem(targetItem.name)) {
+      textContent.value = draftToSave
+      isEditing.value = false
+    }
     emit('saved')
     showToast('文件已保存', 'success')
   } catch (error: unknown) {
@@ -240,7 +286,12 @@ function handleBackdropClick(event: MouseEvent): void {
 
 function handleKeydown(event: KeyboardEvent): void {
   if (!item) return
-  if (isEditing.value && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+  if (
+    isEditing.value &&
+    canEditText.value &&
+    (event.metaKey || event.ctrlKey) &&
+    event.key.toLowerCase() === 's'
+  ) {
     event.preventDefault()
     void saveText()
     return
@@ -324,7 +375,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <div v-if="(kind === 'code' || kind === 'text') && !textError" class="tool-group">
+          <div v-if="(kind === 'code' || kind === 'text') && isTextReady" class="tool-group">
             <button
               type="button"
               class="btn btn-secondary btn-xs"

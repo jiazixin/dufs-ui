@@ -87,19 +87,81 @@ export async function api<T>(path: string, options: ApiRequestOptions = {}): Pro
     controller.abort(TIMEOUT_REASON)
   }, timeoutMs)
 
-  let response: Response
   try {
-    response = await fetch(path, {
+    const response = await fetch(path, {
       method,
       body,
       headers,
       signal: controller.signal,
       ...(cache ? { cache } : {}),
     })
-  } catch (error: unknown) {
-    window.clearTimeout(timer)
-    if (signal) signal.removeEventListener('abort', onExternalAbort)
 
+    if (!response.ok) {
+      const dufsCode = response.headers.get('x-dufs-error-code') ?? ''
+      const requestId = response.headers.get('x-request-id') ?? ''
+      const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'))
+      if (response.status === 401 && onUnauthorized) {
+        onUnauthorized()
+      }
+      let bodyText = ''
+      try {
+        bodyText = await response.text()
+      } catch {
+        bodyText = ''
+      }
+      throw new ApiError(bodyText || `HTTP ${String(response.status)}`, {
+        status: response.status,
+        code: dufsCode || `http_${String(response.status)}`,
+        requestId,
+        retryAfterMs,
+      })
+    }
+
+    if (responseType === 'void') {
+      return undefined as T
+    }
+    if (responseType === 'headers') {
+      return response.headers as T
+    }
+    if (responseType === 'text') {
+      const contentType = response.headers.get('content-type')
+      const charsetMatch = contentType ? /charset=([^;\s]+)/i.exec(contentType) : null
+      const charset = charsetMatch?.[1]?.toLowerCase() ?? 'utf-8'
+      let text: string
+      if (charset === 'utf-8') {
+        text = await response.text()
+      } else {
+        const buffer = await response.arrayBuffer()
+        text = new TextDecoder(charset).decode(new DataView(buffer))
+      }
+      if (controller.signal.aborted) {
+        if (controller.signal.reason === TIMEOUT_REASON) {
+          throw new ApiError('Request timed out', {
+            status: 0,
+            code: 'timeout',
+            requestId: '',
+          })
+        }
+        throw new DOMException('Aborted', 'AbortError')
+      }
+      return text as T
+    }
+    const raw: unknown = await response.json()
+    if (controller.signal.aborted) {
+      if (controller.signal.reason === TIMEOUT_REASON) {
+        throw new ApiError('Request timed out', {
+          status: 0,
+          code: 'timeout',
+          requestId: '',
+        })
+      }
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    return raw as T
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error
+    }
     if (controller.signal.reason === TIMEOUT_REASON) {
       throw new ApiError('Request timed out', {
         status: 0,
@@ -107,8 +169,8 @@ export async function api<T>(path: string, options: ApiRequestOptions = {}): Pro
         requestId: '',
       })
     }
-    if (isAbortError(error) || signal?.aborted) {
-      throw error
+    if (isAbortError(error) || signal?.aborted || controller.signal.aborted) {
+      throw isAbortError(error) ? error : new DOMException('Aborted', 'AbortError')
     }
     throw new ApiError('Network request failed', {
       status: 0,
@@ -120,46 +182,101 @@ export async function api<T>(path: string, options: ApiRequestOptions = {}): Pro
     window.clearTimeout(timer)
     if (signal) signal.removeEventListener('abort', onExternalAbort)
   }
+}
 
-  if (!response.ok) {
-    const dufsCode = response.headers.get('x-dufs-error-code') ?? ''
-    const requestId = response.headers.get('x-request-id') ?? ''
-    const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'))
-    if (response.status === 401 && onUnauthorized) {
-      onUnauthorized()
+export async function fetchRangeBytes(
+  path: string,
+  start: number,
+  endInclusive: number,
+  options: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<Uint8Array | null> {
+  const { signal, timeoutMs = 30_000 } = options
+  const controller = new AbortController()
+  const TIMEOUT_REASON = 'dufs_timeout'
+
+  const onExternalAbort = (): void => {
+    controller.abort(signal?.reason)
+  }
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort(signal.reason)
+    } else {
+      signal.addEventListener('abort', onExternalAbort, { once: true })
     }
-    let bodyText = ''
-    try {
-      bodyText = await response.text()
-    } catch {
-      bodyText = ''
-    }
-    throw new ApiError(bodyText || `HTTP ${String(response.status)}`, {
-      status: response.status,
-      code: dufsCode || `http_${String(response.status)}`,
-      requestId,
-      retryAfterMs,
+  }
+
+  const timer = window.setTimeout(() => {
+    controller.abort(TIMEOUT_REASON)
+  }, timeoutMs)
+
+  try {
+    const response = await fetch(path, {
+      method: 'GET',
+      headers: {
+        Range: `bytes=${String(start)}-${String(endInclusive)}`,
+      },
+      cache: 'no-store',
+      signal: controller.signal,
     })
-  }
 
-  if (responseType === 'void') {
-    return undefined as T
-  }
-  if (responseType === 'headers') {
-    return response.headers as T
-  }
-  if (responseType === 'text') {
-    const contentType = response.headers.get('content-type')
-    const charsetMatch = contentType ? /charset=([^;\s]+)/i.exec(contentType) : null
-    const charset = charsetMatch?.[1]?.toLowerCase() ?? 'utf-8'
-    if (charset === 'utf-8') {
-      return (await response.text()) as T
+    if (!response.ok) {
+      const dufsCode = response.headers.get('x-dufs-error-code') ?? ''
+      const requestId = response.headers.get('x-request-id') ?? ''
+      const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'))
+      if (response.status === 401 && onUnauthorized) {
+        onUnauthorized()
+      }
+      throw new ApiError(`HTTP ${String(response.status)}`, {
+        status: response.status,
+        code: dufsCode || `http_${String(response.status)}`,
+        requestId,
+        retryAfterMs,
+      })
     }
+
+    if (response.status !== 206) {
+      if (response.body) {
+        await response.body.cancel().catch(() => {})
+      }
+      return null
+    }
+
     const buffer = await response.arrayBuffer()
-    return new TextDecoder(charset).decode(new DataView(buffer)) as T
+    if (controller.signal.aborted) {
+      if (controller.signal.reason === TIMEOUT_REASON) {
+        throw new ApiError('Request timed out', {
+          status: 0,
+          code: 'timeout',
+          requestId: '',
+        })
+      }
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    return new Uint8Array(buffer)
+  } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      throw error
+    }
+    if (controller.signal.reason === TIMEOUT_REASON) {
+      throw new ApiError('Request timed out', {
+        status: 0,
+        code: 'timeout',
+        requestId: '',
+      })
+    }
+    if (isAbortError(error) || signal?.aborted || controller.signal.aborted) {
+      throw isAbortError(error) ? error : new DOMException('Aborted', 'AbortError')
+    }
+    throw new ApiError('Network request failed', {
+      status: 0,
+      code: 'network_error',
+      requestId: '',
+      details: error,
+    })
+  } finally {
+    window.clearTimeout(timer)
+    if (signal) signal.removeEventListener('abort', onExternalAbort)
   }
-  const raw: unknown = await response.json()
-  return raw as T
 }
 
 export type UploadProgressEvent = {

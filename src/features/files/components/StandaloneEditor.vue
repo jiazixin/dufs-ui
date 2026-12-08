@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../../../app/api'
 import { errorText } from '../../../app/errors'
 import { showToast } from '../../../app/toast'
@@ -27,11 +27,20 @@ const fileName = getBaseName(fileUrl)
 const content = ref('')
 const isLoading = ref(false)
 const loadError = ref<string | null>(null)
+const hasLoaded = ref(false)
 const isSaving = ref(false)
 
-const canSave = data.kind === 'Edit' && data.editable && data.allow_upload
-const canMove = data.kind === 'Edit' && data.allow_upload && data.allow_delete
-const canDelete = data.kind === 'Edit' && data.allow_delete
+let activeLoadController: AbortController | null = null
+let loadRequestId = 0
+
+const canEdit = computed(
+  () => data.kind === 'Edit' && data.editable && data.allow_upload && data.allow_delete,
+)
+const canSave = computed(
+  () => canEdit.value && hasLoaded.value && !isLoading.value && loadError.value === null,
+)
+const canMove = computed(() => data.kind === 'Edit' && data.allow_upload && data.allow_delete)
+const canDelete = computed(() => data.kind === 'Edit' && data.allow_delete)
 const isCodeFile = isCodeFileName(fileName)
 const codeLanguageLabel = isCodeFile ? detectCodeLanguage(fileName).label : ''
 const mediaKind = detectFileKind({
@@ -45,19 +54,41 @@ const mediaKind = detectFileKind({
 
 async function loadFile(): Promise<void> {
   if (!data.editable) return
+  activeLoadController?.abort()
+  const controller = new AbortController()
+  activeLoadController = controller
+  const requestId = ++loadRequestId
+
   isLoading.value = true
   loadError.value = null
+  hasLoaded.value = false
   try {
-    content.value = await api<string>(fileUrl, { responseType: 'text' })
+    const loaded = await api<string>(fileUrl, {
+      responseType: 'text',
+      signal: controller.signal,
+    })
+    if (controller.signal.aborted || requestId !== loadRequestId) return
+    content.value = loaded
+    hasLoaded.value = true
   } catch (error: unknown) {
+    if (
+      controller.signal.aborted ||
+      requestId !== loadRequestId ||
+      (error instanceof DOMException && error.name === 'AbortError')
+    ) {
+      return
+    }
     loadError.value = errorText(error, FILE_ERROR_MESSAGES)
   } finally {
-    isLoading.value = false
+    if (requestId === loadRequestId) {
+      activeLoadController = null
+      isLoading.value = false
+    }
   }
 }
 
 async function saveFile(): Promise<void> {
-  if (!canSave || isSaving.value) return
+  if (!canSave.value || isSaving.value) return
   isSaving.value = true
   try {
     await ensureAuth()
@@ -71,7 +102,7 @@ async function saveFile(): Promise<void> {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (canSave && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+  if (canSave.value && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
     void saveFile()
   }
@@ -83,6 +114,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  activeLoadController?.abort()
+  activeLoadController = null
   document.removeEventListener('keydown', handleKeydown)
 })
 </script>
@@ -92,7 +125,7 @@ onBeforeUnmount(() => {
     <div class="editor-toolbar surface">
       <div class="editor-info">
         <span class="editor-name">{{ fileName }}</span>
-        <span class="mode-badge">{{ data.kind === 'Edit' ? '编辑模式' : '只读查看' }}</span>
+        <span class="mode-badge">{{ canEdit ? '编辑模式' : '只读查看' }}</span>
         <span v-if="isCodeFile" class="lang-badge">{{ codeLanguageLabel }}</span>
       </div>
       <div class="editor-actions">
@@ -118,10 +151,10 @@ onBeforeUnmount(() => {
           删除
         </button>
         <button
-          v-if="canSave"
+          v-if="canEdit"
           type="button"
           class="btn btn-primary"
-          :disabled="isSaving"
+          :disabled="isSaving || !canSave"
           @click="void saveFile()"
         >
           {{ isSaving ? '保存中…' : '保存 (Ctrl+S)' }}
@@ -163,7 +196,7 @@ onBeforeUnmount(() => {
         <button type="button" class="btn btn-secondary" @click="void loadFile()">重试</button>
       </div>
       <CodeViewer
-        v-else-if="!canSave && isCodeFile"
+        v-else-if="!canEdit && isCodeFile"
         class="editor-code-viewer"
         :code="content"
         :filename="fileName"
@@ -173,7 +206,7 @@ onBeforeUnmount(() => {
         v-model="content"
         class="editor-textarea"
         :class="{ 'is-code': isCodeFile }"
-        :readonly="!canSave"
+        :readonly="!canEdit"
         spellcheck="false"
         aria-label="文本编辑器"
       />

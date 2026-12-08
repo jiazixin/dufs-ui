@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <style>
+    .b { fill: #18181b; }
+    .f { fill: #fff; }
+    .s { stroke: #fff; }
+    @media (prefers-color-scheme: dark) {
+      .b { fill: #f4f4f5; }
+      .f { fill: #09090b; }
+      .s { stroke: #09090b; }
+    }
+  </style>
+  <rect class="b" width="32" height="32" rx="8" fill="#18181b" />
+  <rect class="f" x="8.5" y="7.8" width="4" height="16.4" rx="2" fill="#fff" fill-opacity=".44" />
+  <path
+    class="s"
+    d="M15.4 9.8h.8a6.2 6.2 0 0 1 0 12.4h-.8"
+    stroke="#fff"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+</svg>

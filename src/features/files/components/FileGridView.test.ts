@@ -89,4 +89,26 @@ describe('FileGridView', () => {
       '删除 poster.png',
     ])
   })
+
+  it('activates QR button via Enter key without opening preview or nesting buttons', async () => {
+    const user = userEvent.setup()
+    const view = render(FileGridView, {
+      props: {
+        items: [EDITABLE_FILE],
+        allowArchive: true,
+        isDemo: true,
+        getItemUrl: (item: PathItem) => `https://drop.example.com/${item.name}`,
+      },
+    })
+
+    const qrButton = screen.getByRole('button', { name: '二维码分享 poster.png' })
+    expect(qrButton.closest('[role="button"]')).toBeNull()
+    expect(qrButton.parentElement?.closest('button')).toBeNull()
+
+    qrButton.focus()
+    await user.keyboard('{Enter}')
+
+    expect(view.emitted().qr).toEqual([[EDITABLE_FILE]])
+    expect(view.emitted().preview).toBeUndefined()
+  })
 })

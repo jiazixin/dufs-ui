@@ -41,7 +41,7 @@ dufs-ui compiles into a self-contained static bundle (`index.html`, `index.css`,
 | ----------------- | ----------------------------------------------------------------------- |
 | Server            | [sigoden/dufs](https://github.com/sigoden/dufs) with `--assets` support |
 | Browsers          | Chrome / Edge 110+, Safari 16+, Firefox 115+                            |
-| Build from source | Node.js ≥ 22.0, npm                                                     |
+| Build from source | Node.js ≥ 22.22.2, npm                                                  |
 
 ## Quick Start
 

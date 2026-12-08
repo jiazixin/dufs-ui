@@ -155,4 +155,108 @@ describe('PreviewModal', () => {
       expect.objectContaining({ method: 'PUT', body: 'initial updated' }),
     )
   })
+
+  it('ignores delayed body from previous file when switching preview targets', async () => {
+    const fileA: PathItem = { ...EDITABLE_TEXT_ITEM, name: 'slow-a.txt' }
+    const fileB: PathItem = { ...EDITABLE_TEXT_ITEM, name: 'slow-b.txt' }
+
+    const pendingBodyA: { resolve: ((value: string) => void) | null } = { resolve: null }
+    const fetchMock = vi.fn().mockImplementation((input: unknown) => {
+      const url = String(input)
+      if (url.endsWith('slow-a.txt')) {
+        const fakeResponse = {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'text/plain; charset=utf-8' }),
+          text: () =>
+            new Promise<string>((resolve) => {
+              pendingBodyA.resolve = resolve
+            }),
+        } as unknown as Response
+        return Promise.resolve(fakeResponse)
+      }
+      return Promise.resolve(
+        new Response('BBB second file data', {
+          status: 200,
+          headers: { 'content-type': 'text/plain; charset=utf-8' },
+        }),
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const view = render(PreviewModal, {
+      props: {
+        item: null,
+        siblings: [fileA, fileB],
+        isDemo: false,
+        getItemUrl: (target: PathItem) => `https://drop.example.com/${target.name}`,
+      },
+    })
+
+    await view.rerender({
+      item: fileA,
+      siblings: [fileA, fileB],
+      isDemo: false,
+      getItemUrl: (target: PathItem) => `https://drop.example.com/${target.name}`,
+    })
+    await Promise.resolve()
+
+    await view.rerender({
+      item: fileB,
+      siblings: [fileA, fileB],
+      isDemo: false,
+      getItemUrl: (target: PathItem) => `https://drop.example.com/${target.name}`,
+    })
+    expect(await screen.findByText('BBB second file data')).toBeInTheDocument()
+
+    pendingBodyA.resolve?.('AAA first file data')
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(screen.getByText('BBB second file data')).toBeInTheDocument()
+    expect(screen.queryByText('AAA first file data')).not.toBeInTheDocument()
+  })
+
+  it('prevents editing or saving while text content is still loading', async () => {
+    const pendingFetch: { resolve: ((value: Response) => void) | null } = { resolve: null }
+    const fetchMock = vi.fn().mockImplementation(() => {
+      return new Promise<Response>((resolve) => {
+        pendingFetch.resolve = resolve
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const user = userEvent.setup()
+    const view = render(PreviewModal, {
+      props: {
+        item: null,
+        siblings: [EDITABLE_TEXT_ITEM],
+        isDemo: false,
+        getItemUrl: (target: PathItem) => `https://drop.example.com/${target.name}`,
+      },
+    })
+
+    await view.rerender({
+      item: EDITABLE_TEXT_ITEM,
+      siblings: [EDITABLE_TEXT_ITEM],
+      isDemo: false,
+      getItemUrl: (target: PathItem) => `https://drop.example.com/${target.name}`,
+    })
+
+    expect(screen.getByText('加载文件内容中…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
+
+    await user.keyboard('{Control>}s{/Control}')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    pendingFetch.resolve?.(
+      new Response('loaded content', {
+        status: 200,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      }),
+    )
+    expect(await screen.findByText('loaded content')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
+  })
 })

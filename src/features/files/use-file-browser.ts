@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, onWatcherCleanup, ref, watch } from 'vue'
-import { api, logoutRequest } from '../../app/api'
+import { ApiError, api, logoutRequest } from '../../app/api'
 import { openConfirm, openPrompt } from '../../app/dialog'
 import { errorText } from '../../app/errors'
 import { showToast } from '../../app/toast'
@@ -382,10 +382,14 @@ export function useFileBrowser() {
       if (shouldCheckOverwrite) {
         let exists = false
         try {
-          await api<Headers>(url, { method: 'HEAD', responseType: 'headers' })
+          await api<Headers>(url, { method: 'HEAD', responseType: 'headers', cache: 'no-store' })
           exists = true
-        } catch {
-          exists = false
+        } catch (error: unknown) {
+          if (error instanceof ApiError && error.status === 404) {
+            exists = false
+          } else {
+            throw error
+          }
         }
         if (exists) {
           const confirmed = await openConfirm({
@@ -433,10 +437,14 @@ export function useFileBrowser() {
       await checkAuth()
       let exists = false
       try {
-        await api<Headers>(nextUrl, { method: 'HEAD', responseType: 'headers' })
+        await api<Headers>(nextUrl, { method: 'HEAD', responseType: 'headers', cache: 'no-store' })
         exists = true
-      } catch {
-        exists = false
+      } catch (error: unknown) {
+        if (error instanceof ApiError && error.status === 404) {
+          exists = false
+        } else {
+          throw error
+        }
       }
       if (exists) {
         const confirmed = await openConfirm({

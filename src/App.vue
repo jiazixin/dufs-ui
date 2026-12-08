@@ -90,6 +90,14 @@ const emptyTitle = computed(() => {
   return data.value.dir_exists ? '当前目录为空' : '上传文件后将自动创建此目录'
 })
 
+const pageHeading = computed(() => {
+  const { kind, href } = data.value
+  const label = href === '/' ? '根目录' : getFileName(href) || href
+  if (kind === 'Edit') return `编辑 ${label}`
+  if (kind === 'View') return `查看 ${label}`
+  return `${label} · 文件列表`
+})
+
 watchEffect(() => {
   const { kind, href } = data.value
   if (kind === 'Edit') {
@@ -200,8 +208,9 @@ function openItemQr(item: PathItem): void {
 }
 
 function openFolderQr(): void {
+  const folderTitle = data.value.href === '/' ? '根目录' : getFileName(data.value.href) || '根目录'
   qrTarget.value = {
-    title: data.value.href === '/' ? '根目录' : getBaseName(data.value.href),
+    title: folderTitle,
     url: currentBaseUrl.value,
     allowToken: data.value.kind !== 'Index',
   }
@@ -248,6 +257,7 @@ function handleDemoDirClick(item: PathItem): void {
   />
 
   <main class="container">
+    <h1 class="sr-only">{{ pageHeading }}</h1>
     <section v-if="data.kind === 'Index'">
       <div
         v-if="data.allow_upload"
@@ -285,7 +295,13 @@ function handleDemoDirClick(item: PathItem): void {
               <FolderPlus :size="14" :stroke-width="1.8" />
               <span>新建文件夹</span>
             </button>
-            <button type="button" class="btn btn-secondary" @click="openCreateTextModal">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              aria-label="新建文本"
+              title="新建文本"
+              @click="openCreateTextModal"
+            >
               <FilePlus :size="14" :stroke-width="1.8" />
               <span class="hide-sm">新建文本</span>
             </button>
@@ -297,6 +313,8 @@ function handleDemoDirClick(item: PathItem): void {
             v-if="data.allow_archive"
             type="button"
             class="btn btn-secondary"
+            aria-label="打包下载"
+            title="打包下载"
             @click="handleDownloadFolderZip"
           >
             <Download :size="14" :stroke-width="1.8" />
@@ -346,7 +364,7 @@ function handleDemoDirClick(item: PathItem): void {
       </div>
 
       <Transition name="banner-fade">
-        <div v-if="loadError" class="alert-banner" role="alert">
+        <div v-if="loadError && visiblePaths.length > 0" class="alert-banner" role="alert">
           <span>{{ loadError }}</span>
           <button
             type="button"
@@ -362,6 +380,23 @@ function handleDemoDirClick(item: PathItem): void {
         <Transition name="view-fade" mode="out-in">
           <div v-if="isLoading && visiblePaths.length === 0" key="loading" class="state-box">
             正在加载目录…
+          </div>
+
+          <div
+            v-else-if="loadError && visiblePaths.length === 0"
+            key="error"
+            class="state-box is-error"
+            role="alert"
+          >
+            <div class="state-title">加载失败</div>
+            <div class="state-sub">{{ loadError }}</div>
+            <button
+              type="button"
+              class="btn btn-secondary state-retry-btn"
+              @click="void browser.refreshList()"
+            >
+              重试
+            </button>
           </div>
 
           <div v-else-if="visiblePaths.length === 0" key="empty" class="state-box">
@@ -632,6 +667,14 @@ function handleDemoDirClick(item: PathItem): void {
 
 .state-sub {
   font-size: 13px;
+}
+
+.state-box.is-error .state-title {
+  color: var(--danger);
+}
+
+.state-retry-btn {
+  margin-top: 8px;
 }
 
 .drag-overlay {

@@ -20,7 +20,12 @@ export function getBaseName(url: string): string {
   const clean = url.split(/[?#]/)[0] ?? ''
   const parts = clean.split('/').filter((segment) => segment.length > 0)
   const last = parts[parts.length - 1]
-  return last ? decodeURIComponent(last) : '/'
+  if (!last) return '/'
+  try {
+    return decodeURIComponent(last)
+  } catch {
+    return last
+  }
 }
 
 export function getFileName(path: string): string {

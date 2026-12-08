@@ -228,7 +228,7 @@ function handleNameClick(event: MouseEvent, item: PathItem): void {
   background: var(--bg-subtle);
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   user-select: none;
 }
 
@@ -256,7 +256,7 @@ function handleNameClick(event: MouseEvent, item: PathItem): void {
   border: none;
   border-radius: var(--radius-xs);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
   transition:

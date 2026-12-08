@@ -30,15 +30,7 @@ function onAreaClick(event: MouseEvent): void {
 
 <template>
   <div class="bento-hero">
-    <div
-      class="dropzone-card"
-      role="button"
-      tabindex="0"
-      aria-label="拖拽或点击选择文件上传"
-      @click="onAreaClick"
-      @keydown.enter.self="emit('pickFile')"
-      @keydown.space.self.prevent="emit('pickFile')"
-    >
+    <div class="dropzone-card" @click="onAreaClick">
       <div class="dropzone-left">
         <span class="dropzone-badge" aria-hidden="true">
           <CloudUpload :size="22" :stroke-width="1.6" />

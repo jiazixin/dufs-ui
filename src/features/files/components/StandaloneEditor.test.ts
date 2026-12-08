@@ -104,4 +104,52 @@ describe('StandaloneEditor', () => {
     const img = screen.getByRole('img', { name: 'banner.png' })
     expect(img).toHaveAttribute('src', expect.stringContaining('/banner.png'))
   })
+
+  it('disables save and blocks Ctrl+S when initial GET fails', async () => {
+    window.history.replaceState(null, '', '/notes.txt?edit')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response('Service Unavailable', { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const user = userEvent.setup()
+    render(StandaloneEditor, {
+      props: {
+        data: makeEditorData(),
+      },
+    })
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    const saveButton = screen.getByRole('button', { name: '保存 (Ctrl+S)' })
+    expect(saveButton).toBeDisabled()
+
+    await user.keyboard('{Control>}s{/Control}')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats upload-only Edit page as read-only when allow_delete is false', async () => {
+    window.history.replaceState(null, '', '/notes.txt?edit')
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response('existing data', {
+        status: 200,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const user = userEvent.setup()
+    render(StandaloneEditor, {
+      props: {
+        data: makeEditorData({ allow_upload: true, allow_delete: false }),
+      },
+    })
+
+    const editor = await screen.findByLabelText('文本编辑器')
+    expect(editor).toHaveAttribute('readonly')
+    expect(screen.getByText('只读查看')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /保存/ })).not.toBeInTheDocument()
+
+    await user.keyboard('{Control>}s{/Control}')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })

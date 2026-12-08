@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, setUnauthorizedHandler } from './api'
+import { ApiError, api, fetchRangeBytes, setUnauthorizedHandler } from './api'
 
 describe('api wrapper', () => {
   afterEach(() => {
@@ -43,5 +43,66 @@ describe('api wrapper', () => {
       expect(error).toBeInstanceOf(DOMException)
       expect(error).not.toBeInstanceOf(ApiError)
     }
+  })
+
+  it('keeps abort signal bound while reading response body', async () => {
+    const callerController = new AbortController()
+    let internalSignal: AbortSignal | null | undefined
+    const pendingBody: { resolve: ((value: string) => void) | null } = { resolve: null }
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+      internalSignal = init?.signal
+      const fakeResponse = {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'text/plain; charset=utf-8' }),
+        text: () =>
+          new Promise<string>((resolve, reject) => {
+            pendingBody.resolve = resolve
+            internalSignal?.addEventListener('abort', () => {
+              reject(new DOMException('Aborted', 'AbortError'))
+            })
+          }),
+      } as unknown as Response
+      return Promise.resolve(fakeResponse)
+    })
+
+    const pending = api<string>('/slow.txt', {
+      responseType: 'text',
+      signal: callerController.signal,
+    })
+
+    await Promise.resolve()
+    callerController.abort()
+    pendingBody.resolve?.('stale content')
+
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(internalSignal?.aborted).toBe(true)
+  })
+
+  it('fetches 206 partial bytes and returns null when server ignores Range', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([1, 2, 3]), {
+          status: 206,
+          headers: { 'content-range': 'bytes 0-2/10' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response('full body', { status: 200 }))
+
+    const partial = await fetchRangeBytes('/file.bin', 0, 2)
+    expect(partial).toEqual(new Uint8Array([1, 2, 3]))
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      1,
+      '/file.bin',
+      expect.objectContaining({
+        method: 'GET',
+        headers: { Range: 'bytes=0-2' },
+      }),
+    )
+
+    const unsupported = await fetchRangeBytes('/file.bin', 0, 2)
+    expect(unsupported).toBeNull()
   })
 })

@@ -1,6 +1,7 @@
 import { effectScope } from 'vue'
 import type { EffectScope } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as dialogModule from '../../app/dialog'
 import { useFileBrowser } from './use-file-browser'
 
 function encodeBase64Utf8(input: string): string {
@@ -200,5 +201,47 @@ describe('useFileBrowser history refresh', () => {
 
     expect(browser.paths.value.map((item) => item.name)).toEqual(['latest-folder'])
     expect(browser.isLoading.value).toBe(false)
+  })
+
+  it('aborts saveTextFile and moveItem when HEAD target check fails with 503', async () => {
+    mountIndexData({
+      href: '/',
+      kind: 'Index',
+      uri_prefix: '/',
+      allow_upload: true,
+      allow_delete: true,
+      paths: [
+        {
+          path_type: 'File',
+          name: 'source.txt',
+          mtime: 1000,
+          size: 8,
+          allow_upload: true,
+          allow_delete: true,
+        },
+      ],
+    })
+
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+      { type: 'navigate' } as unknown as PerformanceEntry,
+    ])
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('Service Unavailable', { status: 503 }))
+    vi.spyOn(dialogModule, 'openPrompt').mockResolvedValue('/target.txt')
+
+    const browser = runInScope(() => useFileBrowser())
+
+    const saved = await browser.saveTextFile('target.txt', 'REPLACEMENT')
+    expect(saved).toBe(false)
+
+    const source = browser.paths.value[0]
+    expect(source).toBeDefined()
+    if (source) {
+      await browser.moveItem(source)
+    }
+
+    const methods = fetchSpy.mock.calls.map(([, init]) => init?.method ?? 'GET')
+    expect(methods).toEqual(['HEAD', 'HEAD'])
   })
 })

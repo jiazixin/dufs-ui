@@ -41,7 +41,7 @@ dufs-ui 是完全静态的前端资源包，构建产物（`index.html`、`index
 | ---------- | ----------------------------------------------------------------------- |
 | 服务端     | [sigoden/dufs](https://github.com/sigoden/dufs)（支持 `--assets` 参数） |
 | 浏览器     | Chrome / Edge 110+、Safari 16+、Firefox 115+                            |
-| 从源码构建 | Node.js ≥ 22.0、npm                                                     |
+| 从源码构建 | Node.js ≥ 22.22.2、npm                                                  |
 
 ## 快速开始
 

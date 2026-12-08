@@ -47,23 +47,23 @@ function handleCardOpen(item: PathItem): void {
 <template>
   <div class="grid-view">
     <div v-for="item in items" :key="item.name" class="grid-card">
-      <div
-        class="grid-thumb"
-        role="button"
-        tabindex="0"
-        :aria-label="`打开 ${item.name}`"
-        @click="handleCardOpen(item)"
-        @keydown.enter="handleCardOpen(item)"
-      >
-        <img
-          v-if="getThumbUrl(item)"
-          :src="getThumbUrl(item) ?? ''"
-          :alt="item.name"
-          loading="lazy"
-        />
-        <FileIcon v-else :item="item" :size="34" />
+      <div class="grid-thumb">
+        <button
+          type="button"
+          class="grid-thumb-trigger"
+          :aria-label="`打开 ${item.name}`"
+          @click="handleCardOpen(item)"
+        >
+          <img
+            v-if="getThumbUrl(item)"
+            :src="getThumbUrl(item) ?? ''"
+            :alt="item.name"
+            loading="lazy"
+          />
+          <FileIcon v-else :item="item" :size="34" />
+        </button>
 
-        <div class="grid-overlay-actions" @click.stop>
+        <div class="grid-overlay-actions">
           <button
             type="button"
             class="icon-btn-sm overlay-btn"
@@ -153,12 +153,24 @@ function handleCardOpen(item: PathItem): void {
 .grid-thumb {
   height: 118px;
   background: var(--bg-subtle);
+  overflow: hidden;
+  position: relative;
+}
+
+.grid-thumb-trigger {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
   cursor: pointer;
-  position: relative;
+}
+
+.grid-thumb-trigger:focus-visible {
+  outline-offset: -2px;
 }
 
 .grid-thumb img {
@@ -185,6 +197,7 @@ function handleCardOpen(item: PathItem): void {
   position: absolute;
   top: 8px;
   right: 8px;
+  z-index: 2;
   display: flex;
   gap: 4px;
   opacity: 0;
