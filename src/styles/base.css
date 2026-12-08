@@ -87,6 +87,11 @@ button {
   outline-offset: 2px;
 }
 
+dialog:focus,
+dialog:focus-visible {
+  outline: none;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
